@@ -1,0 +1,30 @@
+# Site watch: checks every live site from outside Cloudflare (GitHub's servers) every 30 minutes.
+# If a site is down twice in a row (one minute apart) an ntfy push goes out and this run fails.
+# Edit the list of sites in sites.txt. Needs one secret, NTFY_TOPIC.
+name: Site watch
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: site-watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check every site
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: bash watch.sh
+      # GitHub switches off schedules in public repos after 60 days without activity; this keeps it on.
+      - name: Keep the schedule alive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/site-watch.yml/enable" || true

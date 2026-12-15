@@ -1,0 +1,9 @@
+# Live sites checked by .github/workflows/site-watch.yml in this repo (one address per line, the main address of each site).
+# Add every new client site here when it goes live.
+https://onthegroundproductions.com/
+https://www.fatesportsgroup.com/
+https://quantockfinancial.co.uk/
+https://quantocklettings.co.uk/
+https://marcusvallance.co.uk/
+https://wearejosephine.com/
+https://beanfly.app/
