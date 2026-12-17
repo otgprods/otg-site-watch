@@ -1,0 +1,93 @@
+# Backup copies of every live site, ready in case Cloudflare ever goes down. Free: GitHub Pages on public repos.
+# Runs here, in this PUBLIC repo, because Actions minutes are free for public repos (moved from the private
+# otg-deploy-v2 on 17 Dec 2026 after private-repo minutes ran out and the backups stopped).
+# Only schedule and manual runs: no pull_request trigger, so the BACKUP_TOKEN secret is never exposed to forks.
+#
+# Once a day this builds each site exactly as Cloudflare publishes it and
+# pushes ONLY those public website files to a public "backup-..." repo with GitHub Pages switched on.
+# Source code, tools, wrangler.toml, worker.js, client rooms and concepts never leave the private repos.
+# Each backup repo keeps a single commit (no history). GitHub forwards its own address to the real domain,
+# so nothing changes for visitors until DNS is pointed at GitHub during an outage (tools/backup/RUNBOOK.md).
+#
+# Needs one secret here, BACKUP_TOKEN (fine-grained token, Contents read/write on the otgprods repos).
+# Skips quietly until it exists.
+name: Backup copies (GitHub Pages)
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: backup-mirror
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.t.outputs.ready }}
+    steps:
+      - id: t
+        env:
+          T: ${{ secrets.BACKUP_TOKEN }}
+        run: |
+          if [ -n "$T" ]; then echo "ready=yes" >> "$GITHUB_OUTPUT"; else echo "ready=no" >> "$GITHUB_OUTPUT"; echo "::notice::BACKUP_TOKEN is not set yet, so the backup copies were skipped."; fi
+  mirror:
+    needs: check
+    if: needs.check.outputs.ready == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { site: otg, repo: otg-deploy-v2, mirror: backup-onthegroundproductions, domain: onthegroundproductions.com, build: "", args: '. --exclude "Claude outputs" --exclude concepts --exclude reports --exclude groundwork' }
+          - { site: fate, repo: fate-sports-group, mirror: backup-fatesportsgroup, domain: www.fatesportsgroup.com, build: "python3 build.py", args: "public --noindex card" }
+          - { site: qf, repo: quantock-financial, mirror: backup-quantockfinancial, domain: quantockfinancial.co.uk, build: "python3 make_deploy.py", args: "_deploy/quantock-financial --built" }
+          - { site: ql, repo: quantock-lettings, mirror: backup-quantocklettings, domain: quantocklettings.co.uk, build: "", args: "." }
+          - { site: mv, repo: marcusvallance-site, mirror: backup-marcusvallance, domain: marcusvallance.co.uk, build: "", args: "." }
+          - { site: jo, repo: wearejosephine, mirror: backup-wearejosephine, domain: wearejosephine.com, build: "", args: "public --exclude vault --exclude admin --noindex dev" }
+          - { site: bf, repo: beanfly-site, mirror: backup-beanfly, domain: beanfly.app, build: "", args: ". --exclude functions" }
+    steps:
+      - name: Get the backup script
+        uses: actions/checkout@v5
+        with:
+          path: kit
+          sparse-checkout: .github/backup
+          persist-credentials: false
+      - name: Get the site
+        uses: actions/checkout@v5
+        with:
+          repository: otgprods/${{ matrix.repo }}
+          token: ${{ secrets.BACKUP_TOKEN }}
+          path: site
+          persist-credentials: false
+      - name: Build the site (same step as Cloudflare)
+        if: matrix.build != ''
+        working-directory: site
+        run: ${{ matrix.build }}
+      - name: Build the backup copy
+        working-directory: site
+        run: python3 ../kit/.github/backup/build_backup.py ${{ matrix.args }}
+      - name: Push it to the public backup repo
+        working-directory: site/_backup_site
+        env:
+          T: ${{ secrets.BACKUP_TOKEN }}
+        run: |
+          echo "${{ matrix.domain }}" > CNAME
+          printf '# Backup copy of %s\n\nPublic website files only, refreshed daily. Used only if the main host is down.\n' "${{ matrix.domain }}" > README.md
+          git init -q -b main
+          git -c user.name="OTG backup" -c user.email="noreply@onthegroundproductions.com" add -A
+          git -c user.name="OTG backup" -c user.email="noreply@onthegroundproductions.com" commit -q -m "Backup of ${{ matrix.domain }} from ${{ matrix.repo }}@$(git -C ../ rev-parse --short HEAD)"
+          git push -q --force "https://x-access-token:${T}@github.com/otgprods/${{ matrix.mirror }}.git" main
+          echo "Pushed $(git ls-files | wc -l) files to otgprods/${{ matrix.mirror }}"
+  keepalive:
+    # GitHub switches off schedules in public repos after 60 days without activity; this keeps it on.
+    runs-on: ubuntu-latest
+    if: always()
+    needs: mirror
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/backup-mirror.yml/enable" || true
