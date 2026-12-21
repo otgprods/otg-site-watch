@@ -50,6 +50,7 @@ jobs:
           - { site: jo, repo: wearejosephine, mirror: backup-wearejosephine, domain: wearejosephine.com, build: "", args: "public --exclude vault --exclude admin --noindex dev" }
           - { site: bf, repo: beanfly-site, mirror: backup-beanfly, domain: beanfly.app, build: "", args: ". --exclude functions" }
           - { site: jc, repo: jamie-chadwick-v5, mirror: backup-jamiechadwick, domain: www.jamiechadwick.com, build: "", args: "public" }
+          - { site: ml, repo: matt-leigh-live, mirror: backup-mattleigh, domain: mattleigh.co.uk, build: "", args: "public" }
     steps:
       - name: Get the backup script
         uses: actions/checkout@v5
